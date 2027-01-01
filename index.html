@@ -436,13 +436,17 @@
       <div class="status__head">
         <!-- Swap the modifier class + body text as server state changes.
              Modifiers: status__label--live | status__label--intermittent
-             | status__label--offline. -->
-        <span class="status__label status__label--live">
+             | status__label--offline.
+             PLANNED MAINTENANCE: set the modifier to --intermittent or
+             --offline and write the note in the body. The script at the
+             foot of the page checks BD only while the modifier is --live,
+             so a note written here is never overwritten. -->
+        <span class="status__label status__label--live" id="conn-label">
           <span class="status__dot" aria-hidden="true"></span>
           Connection status
         </span>
       </div>
-      <p class="status__body">
+      <p class="status__body" id="conn-body">
         Connected (99%).
       </p>
       <div class="cta-block">
@@ -464,5 +468,39 @@
   </footer>
 
 </main>
+
+<script>
+/* Is BD reachable? (2027-01-01)
+   This page is served by GitHub; BD is served from one machine. So this page
+   can say so when BD cannot be reached. It asks BD's /alive route, which
+   answers "ok" with a CORS header. When BD or its tunnel is down, what comes
+   back is an error page WITHOUT that header, and the fetch fails: that
+   failure is the signal. Two tries, so one dropped request does not raise
+   the message. Nothing runs unless the label is in its --live state: a
+   planned-maintenance note written by hand is left alone. */
+(function () {
+  var label = document.getElementById('conn-label');
+  var body  = document.getElementById('conn-body');
+  if (!label || !body || !window.fetch) return;
+  if (!label.classList.contains('status__label--live')) return;
+
+  function ask() {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
+    return fetch('https://butterflydreaming.net/alive?t=' + Date.now(),
+                 { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { clearTimeout(timer); if (!r.ok) throw new Error('down'); })
+      .catch(function (e) { clearTimeout(timer); throw e; });
+  }
+  ask().catch(function () {
+    return new Promise(function (go) { setTimeout(go, 3000); }).then(ask);
+  }).catch(function () {
+    if (navigator.onLine === false) return;   // the visitor's own connection
+    label.classList.remove('status__label--live');
+    label.classList.add('status__label--offline');
+    body.textContent = 'Short maintenance disconnection. Please try again soon.';
+  });
+})();
+</script>
 </body>
 </html>
