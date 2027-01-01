@@ -1,0 +1,60 @@
+# Is BD reachable? An alert for an unplanned disconnection (2027-01-01).
+#
+# BD (butterflydreaming.net) is served from one machine. This job asks it a
+# one-word question every 15 minutes. If BD does not answer, the job FAILS,
+# and GitHub emails the repository owner about the failed run.
+#
+# ONE EMAIL, NOT A STREAM: before failing, the job SWITCHES ITSELF OFF. It
+# stays off until it is switched on again by hand:
+#     gh workflow enable bd-reachable.yml
+#
+# PLANNED MAINTENANCE: while the landing page's connection line carries a
+# note written by hand (its label is not in the --live state), the job does
+# nothing.
+#
+# GitHub also switches a scheduled job off after 60 days without a change to
+# the repository. The same command switches it back on.
+name: BD reachable
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      pretend_down:
+        description: 'Test: behave as if BD did not answer'
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask BD
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRETEND: ${{ inputs.pretend_down }}
+        run: |
+          page=$(curl -fsS --max-time 20 https://butterflydreaming.org/ || true)
+          if [ -n "$page" ] && ! printf '%s' "$page" | grep -q 'status__label--live" id="conn-label"'; then
+            echo "A planned note is showing on the landing page: no check."
+            exit 0
+          fi
+          if [ "$PRETEND" != "true" ]; then
+            for try in 1 2 3 4; do
+              answer=$(curl -fsS --max-time 15 "https://butterflydreaming.net/alive?t=$RANDOM$try" || true)
+              if [ "$answer" = "ok" ]; then
+                echo "BD answered (try $try)."
+                exit 0
+              fi
+              echo "No answer (try $try)."
+              sleep 40
+            done
+          fi
+          echo "BD did not answer. Switching this job off until it is switched on by hand."
+          gh workflow disable bd-reachable.yml --repo "$GITHUB_REPOSITORY"
+          exit 1
